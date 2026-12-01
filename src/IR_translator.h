@@ -39,7 +39,7 @@
      [X] define declarations, statements and expressions
      [X] define control statements
      [X] define print() and read()
-  [] IR_interpreter
+  [x] IR_interpreter
 */
 //==============================================================================
 

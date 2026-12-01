@@ -1,0 +1,272 @@
+#include "lexer.h"
+std::vector< std::pair< std::string, token > > Lexer::lex()
+{
+	int line_ct = 0;
+
+	//empty token
+	token tok("","");
+
+	while (!tape.empty())
+	{
+		const char c_ = tape[0];
+		//ignore whitespace
+		if (c_ != ' ' && c_ != '\t' && c_ != '\r')
+		{
+			try
+			{
+				tok = select_token(c_, line_ct);
+				tok.line = std::to_string(line_ct + 1);
+			}
+			catch (Error & e) //break on any error, bad way of handling for now
+			{
+			    Error f("ERROR: line " + std::to_string(line_ct + 1) + ": ");
+				throw f;
+			}
+			//add output to current line vector (if it wasnt a comment)
+			if (!tok.empty())
+			{
+				tokens.push_back({std::to_string(line_ct), tok});
+			}
+		}
+		else
+			if (!tape.empty())
+				tape.replace(0, 1, "");
+			else
+				break;
+	}
+	//break loop, add EOF to token list
+	token t("EOF", "", std::to_string(line_ct + 1));
+	tokens.push_back({std::to_string(line_ct), t});
+
+	//maybe doesnt need to return the tokens since its writing to file
+	//could fix this later on
+	return tokens;
+}
+
+//extend to float, check todo
+token Lexer::lex_num(std::string & input)
+{
+	long long int k = 0;
+	unsigned int i = 0;	
+	std::string ret;
+	while (ISNUM(input[k]))
+	{
+		ret += input[k++];
+		//add loop here to extract ints after sci notat / decimal
+	}
+
+	//clear leading zeros
+	while (ret[i] == '0')
+		++i;
+	
+	unsigned int ret_size = ret.size();
+
+	ret.replace(0, i, "");
+
+	//attempt to build num, throw error if larger than MAX_INT
+	if (ret.size() > 10)
+	{
+		Error e("[lex_num]: ERROR: NUM DIGITS LARGER THAN MAX");
+		throw e;
+	}
+	else //consume (size of int str symbols)
+	{
+		//num all zeros, just return a single zero, clear input of its length first
+		if (ret.empty())
+			ret = "0";
+		k = std::stoll(ret);
+		if (k > MAX_INT)
+		{
+			Error e("[lex_var]: ERROR: NUM LARGER THAN MAX");
+			throw e;
+		}
+		input.replace(0, ret_size, "");
+	    token t("NUM", ret);
+		return t;
+	}
+}
+
+token Lexer::lex_var(std::string & input)
+{
+	int k = 0;
+	std::string ret;	
+	//throw on non-char / underscore initial value
+	if (!ISALPHA(input[k]) && input[k] != '_')
+	{
+		Error e("[lex_var]: INVALID IDENT CHAR" + input[k]);
+		throw e;
+	}
+	
+	//break on non underscore / int / char symbol read
+	char c = input[k];
+	while (c != '\0')
+	{
+		c = input[k];
+	    if (ISALPHA(c) || ISNUM(c) || c == '_')
+			ret += c;
+		else 
+			break;
+		++k;
+	}
+	//erase token from str
+	if (!ret.empty()) input.replace(0, ret.size(), "");
+
+	//check if keyword
+	if (tok_key->find(ret) != tok_key->end())
+	{
+		token t("TYPE", tok_key->find(ret)->second);
+		return t;
+	}
+	token t("IDENT", ret);
+	return t;
+}
+
+//extract operator tokens
+token Lexer::lex_opr(std::string & input)
+{
+	std::string ret = {input[0]};
+	if (input.size() > 1 &&
+		tok_op->find({input[0],input[1]}) != tok_op->end())
+		ret += input[1];
+	
+	//check if string is in operator tokens table
+	const auto opr = tok_op->find(ret);
+	
+	//throw error on malformed operator
+	if (opr == tok_op->end())
+	{
+		Error e("[lex_opr]: INVALID OPERATOR: [" + ret + "]");
+		throw e;
+	}
+
+	if (!ret.empty())
+		input.replace(0, ret.size(), "");
+	token t(opr->second, opr->first);
+	return t;
+}
+
+//removes all block comments, throws error on nested
+void Lexer::block_comment_lexer(std::string & input, int & line_ct)
+{
+	const size_t end = input.find("*/", 2);
+	if (end == std::string::npos)
+	{
+		Error e("[block_comment_lexer]: COMMENT UNTERMINATED");
+		throw e;
+	}
+
+	for (size_t k = 0; k < end; ++k)
+		if (input[k] == '\n')
+			++line_ct;
+
+	input.erase(0, end + 2);
+}
+
+//removes input until '\n' is found
+//single comment at the end of file will throw error, fix later
+void Lexer::single_comment_lexer(std::string & input)
+{
+    size_t k = input.find('\n');
+	
+	//if file ends with comment, set input to empty
+    if (k == std::string::npos)
+		input = "";
+	else
+		input.replace(0, k, "");
+}
+
+//this is pretty stupid but ill make it nicer later
+int Lexer::TYPE(const int c)
+{
+	int type = -1;
+	if (ISNUM(c)) //int
+		type = 0;
+	else if (ISALPHA(c) || c == '_') //character
+		type = 1;
+	else if (single_op_->find(c) != single_op_->end()) //operator
+		type = 2;
+	else if (c == '\n') //newline
+		type = 3;
+	else if (c == ';') //semi, leaving here for now, should move later
+		type = 4;
+	return type;
+}
+
+//need to prepend with type when returning
+token Lexer::select_token(const char c_, int & line_ct)
+{
+	int type = TYPE(c_);
+	//empty token
+    token tok("","");
+	switch (type)
+	{
+	case 0: //int
+		tok = lex_num(tape);
+		break;
+	case 1: //character
+		tok = lex_var(tape);
+		break;
+	case 2: //operator
+		{
+			//on case for comments ("//", "/*")
+			char c = ' ';
+			if (tape.size() > 1 && tape[0] == '/')
+			{
+			    c = tape[1];
+			}
+			else if (tape.size() > 1 && tape[0] == '*' && tape[1] == '/')
+			{
+				Error e("[select_token]: UNTERMINATED BLOCK COMMENT");
+				throw e;
+			}
+			//single comments
+			if (c == '/') single_comment_lexer(tape);
+			//block comments
+			else if (c == '*') block_comment_lexer(tape, line_ct);
+			//regular operator
+			else tok = lex_opr(tape);
+			break;
+		}
+	case 3: //line increment / newline
+		line_ct++;
+		tape.replace(0, 1, "");
+		break;
+	case 4:
+		tok = {"SEMI", ""};
+		tape.replace(0, 1, "");
+		break;
+	default:
+		std::string f = {c_};
+		Error e("[lex]: INVALID SYMBOL: '" + f + "'");
+		throw e;
+	}
+	return tok;
+}
+
+void Lexer::read_file(const std::string file)
+{
+	std::ifstream f(file);
+    if (!f.is_open())
+	{
+		Error e({"[read_file]: FAILED TO OPEN FILE \"" + file + "\""});
+		std::cerr << e.message << std::endl;
+		throw e;
+    }
+
+    std::stringstream buffer;
+    buffer << f.rdbuf();
+    f.close();
+	file_name = file.substr(0, file.find('.'));
+    tape = buffer.str();
+}
+
+void Lexer::to_file()
+{
+	std::string output_file = file_name + ".out";
+	std::ofstream f(output_file);
+	if (f.is_open())
+		for (const auto & k : tokens)
+			//some off-by-1 error, line 0 isnt really a thing
+			f << k.second.line << ' ' << k.second.printable() << '\n';
+}
+

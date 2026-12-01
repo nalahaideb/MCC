@@ -3,11 +3,33 @@
 #include <vector>
 #include <string>
 #include <unordered_map>
+#include <iostream>
+//==============================================================================
+/*
+  OVERVIEW:
 
+  lowers IR code read into buffer vector "file_content"
+  
+*/
+//==============================================================================
+
+//==============================================================================
+/*
+  TODO:
+  [] stack / offset
+  [] functions
+  [] arithmetic
+  [] booleans
+  [] 
+  
+  CLEANUP / OPTIMIZATION:
+  [] 
+*/
+//==============================================================================
 class ASM_generator
 {
  public:
-	ASM_generator();
+	ASM_generator() {}
 	
 	inline void run();
 	inline void read_file(const std::string f);
@@ -21,16 +43,16 @@ class ASM_generator
 	//FUNCTION f(t1, t2)
 	inline std::string func(const std::string s);
 	
-	//END -> fn_f_ret label
+	//END -> fn_(func name)_ret label
 	inline std::string end(const std::string s);
 	
-	//t1 := CALL f(t2, t3) -> args into a0.., jal, a0 into dest slot
+	//args into a0, a1, aN, jal, a0 into dest slot
 	inline std::string call(const std::string s);
 	
 	//t1 := - t2
 	inline std::string neg(const std::string s);
 	
-	//temp -> stack offset, t3 -> "-20(s0)"
+	//temp -> stack offset
 	inline std::string offset(const std::string t);
 	
 	//highest temp found in frame sets offset distance from s0 on stack
@@ -38,20 +60,32 @@ class ASM_generator
 	//t1 = 8 + 4 * 1 = 12, round up to 16 for RISC convention on sp alignment
 	inline unsigned int frame(const size_t i);
 	
-	//operand -> "li" for a literal
-	//operand -> "lw" from offset for a temp
-	inline std::string atom(const std::string s);
+	//loads operand s into register reg
+	//operand -> li for a literal
+	//operand -> lw from offset for a temp
+	inline std::string atom(const std::string reg, const std::string s);
+
+	//IR label -> function-prefixed asm label
+	//l1 in func -> fn_(func name)_l1
+	//IR labels restart at l1 in every function, otherwise labels are global
+	inline std::string lname(const std::string l);
+
+	//splits an IR line on whitespace, t[0] is the first token
+	inline std::vector< std::string > split(const std::string s);
+
+	//for a line starting with a temp
+	//t1 := t2 op t3 returns "" for print/read since they write to output
+	inline std::string reg(const std::string s);
 
 	//creates stub label and jump to enter main before other instructions are read
-	void enter();
-	void exit();
+	inline void enter();
+	inline void exit();
 	
 	inline std::vector< std::string > lower(const std::string s);
 	inline std::string assign(const std::string s);
 	inline std::string jump(const std::string s);
 	inline std::string label(const std::string s);
 	
-	inline std::string opr(const std::string s);
 	inline std::string binop(const std::string s);
 	//IF t1 relop t2 THEN l1 ELSE l2 -> branch on relop, j to else label
 	inline std::string boolop(const std::string s);
@@ -66,21 +100,25 @@ class ASM_generator
 	inline std::string jr(const std::string s);
 	inline std::string mv(const std::string s);
 
+	//arithmetic
+	//binop loads lhs into t0 and rhs into t1 first,
+	//s is the destination register
 	inline std::string add(const std::string s);
-	inline std::string addi(const std::string s);
 	inline std::string sub(const std::string s);
 	inline std::string mul(const std::string s);
 	inline std::string div(const std::string s);
 	inline std::string rem(const std::string s);
+	//addi, li, lw, sw take the full operand list
+	inline std::string addi(const std::string s);
 		
+	//branching control
 	inline std::string beq(const std::string s);
+	inline std::string bne(const std::string s);
 	inline std::string bgt(const std::string s);
 	inline std::string bge(const std::string s);
-	inline std::string bgte(const std::string s);
 	inline std::string bgtz(const std::string s);
 	inline std::string blt(const std::string s);
 	inline std::string ble(const std::string s);
-	inline std::string blte(const std::string s);
 	inline std::string bltz(const std::string s);
 	
 	inline std::string slt(const std::string s);
