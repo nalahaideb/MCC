@@ -85,7 +85,6 @@ public:
 		parse();
 	}
 
-	//can you guess what this does :^)
 	inline void parse();
 
 	//----------print finished AST---------- 

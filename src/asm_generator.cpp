@@ -1,7 +1,9 @@
 #include "asm_generator.h"
 #include "error.h"
+#include "helper.h"
 #include <sstream>
 #include <fstream>
+#include <algorithm>
 
 //picks the handler for one IR line based off its first token, same layout
 //as IR_interpreter::decide then lowers IR code into RISC-V 
@@ -10,6 +12,8 @@ std::vector< std::string > ASM_generator::lower(const std::string s)
 	std::vector< std::string > out;
 
 	const std::vector< std::string > t = split(s);
+	//read_file stores "END" and its trailing '\n' as separate lines,
+	//so the "\n" after every function splits to nothing
 	if (t.empty())
 		return out;
 	const std::string & tok = t[0];
@@ -30,10 +34,8 @@ std::vector< std::string > ASM_generator::lower(const std::string s)
 	}
 	else if (tok == "IF") //conditional
 		out.push_back(boolop(s));
-	else if (tok == "RETURN") //return
+	else //RETURN
 		out.push_back(ret(s));
-	else
-		throw Error("[lower]: ERROR: no match for \"" + tok + "\"");
 
 	return out;
 }
@@ -52,12 +54,9 @@ std::vector< std::string > ASM_generator::split(const std::string s)
 std::string ASM_generator::reg(const std::string s)
 {
 	const std::vector< std::string > t = split(s);
-	if (t.size() < 3 || t[1] != ":=")
-		throw Error("[reg]: ERROR: malformed assignment \""
-					+ s + "\"");
 	if (t[2] == "CALL") //functions
 	{
-		const std::string f = t.size() > 3 ? t[3].substr(0, t[3].find('(')) : "";
+		const std::string f = t[3].substr(0, t[3].find('('));
 		//builtins
 		if (f == "print")
 			print(s);
@@ -71,15 +70,13 @@ std::string ASM_generator::reg(const std::string s)
 		return assign(s);
 	if (t.size() == 4) //negation
 		return neg(s);
-	if (t.size() == 5) //binary operator
-		return binop(s);
-	throw Error("[reg]: ERROR: malformed assignment \"" + s + "\"");
+	return binop(s); //binary operator
 }
 
 //t1 := CALL read()
 void ASM_generator::read(const std::string s)
 {
-	const std::string dest = s.substr(0, s.find(' '));
+	const std::string dest = split(s)[0];
 	output.push_back("\tli a7, 5");
 	output.push_back("\tecall");
 	output.push_back("\tsw a0, " + offset(dest));
@@ -88,12 +85,7 @@ void ASM_generator::read(const std::string s)
 //t2 := CALL print(t1)
 void ASM_generator::print(const std::string s)
 {
-	const size_t open = s.find('('), close = s.rfind(')');
-	if (open == std::string::npos || close == std::string::npos || close <= open + 1)
-		throw Error("[print]: ERROR: print takes one argument \"" + s + "\"");
-	const std::string a = s.substr(open + 1, close - open - 1);
-
-	output.push_back(atom("a0", a));
+	output.push_back(atom("a0", args(s)[0]));
 	output.push_back("\tli a7, 1");
 	output.push_back("\tecall");
 	//prints a newline
@@ -106,23 +98,23 @@ void ASM_generator::print(const std::string s)
 //                 CONTROL FLOW
 //==================================================================
 
-//l1 -> fn_(func name)_l1
+//l1 -> l1_(func name)
 //fname holds the current funcs orignal name
 std::string ASM_generator::lname(const std::string l)
 {
-	return "fn_" + fname + "_" + l;
+	return l + "_" + fname;
 }
 
-//LABEL l1 -> fn_label_l1:
+//LABEL l1 -> l1_fact:
 std::string ASM_generator::label(const std::string s)
 {
-	return lname(s.substr(s.find(' ') + 1)) + ":";
+	return lname(split(s)[1]) + ":";
 }
 
-//GOTO l1 -> j fn_label_l1
+//GOTO l1 -> j l1_fact
 std::string ASM_generator::jump(const std::string s)
 {
-	return "\tj " + lname(s.substr(s.find(' ') + 1));
+	return "\tj " + lname(split(s)[1]);
 }
 
 //IF t1 relop t2 THEN l1 ELSE l2
@@ -131,9 +123,6 @@ std::string ASM_generator::jump(const std::string s)
 std::string ASM_generator::boolop(const std::string s)
 {
 	const std::vector< std::string > t = split(s);
-	if (t.size() != 8 || t[4] != "THEN" || t[6] != "ELSE")
-		throw Error("[boolop]: ERROR: malformed conditional \"" + s + "\"");
-
 	const std::string & op = t[2];
 	const std::string lt = lname(t[5]), lf = lname(t[7]);
 	std::string b;
@@ -147,11 +136,8 @@ std::string ASM_generator::boolop(const std::string s)
 		b = ble(lt);
 	else if (op == ">")
 		b = bgt(lt);
-	else if (op == ">=")
+	else //>=
 		b = bge(lt);
-	else
-		throw Error("[boolop]: ERROR: unknown relop \"" + op + "\"");
-
 	return atom("t0", t[1]) + "\n" + atom("t1", t[3]) + "\n" + b + "\n\tj " + lf;
 }
 
@@ -189,10 +175,6 @@ std::string ASM_generator::slt(const std::string s)
 //tN -> -(8 + 4N)(s0), the temps slot below the saved ra and s0
 std::string ASM_generator::offset(const std::string t)
 {
-	//throw if form is not "t[numerals]"
-	if (t.size() < 2 || t[0] != 't'
-		|| t.find_first_not_of("0123456789", 1) != std::string::npos)
-		throw Error("[offset]: ERROR: not a temp \"" + t + "\"");
 	const unsigned long n = 8 + 4 * std::stoul(t.substr(1));
 	//lw/sw offsets are 12-bit signed, -2048 is the lowest reachable slot
 	if (n > 2048)
@@ -218,8 +200,6 @@ std::string ASM_generator::assign(const std::string s)
 std::string ASM_generator::neg(const std::string s)
 {
 	const std::vector< std::string > t = split(s);
-	if (t[2] != "-")
-		throw Error("[neg]: ERROR: unknown unary operator \"" + t[2] + "\"");
 	return atom("t0", t[3]) + "\n\tneg t0, t0\n" + sw("t0, " + offset(t[0]));
 }
 
@@ -238,10 +218,8 @@ std::string ASM_generator::binop(const std::string s)
 		r = mul("t0");
 	else if (op == "/")
 		r = div("t0");
-	else if (op == "%")
+	else //%
 		r = rem("t0");
-	else
-		throw Error("[binop]: ERROR: unknown operator \"" + op + "\"");
 
 	return atom("t0", t[2]) + "\n" + atom("t1", t[4]) + "\n" + r + "\n"
 		+ sw("t0, " + offset(t[0]));
@@ -274,6 +252,147 @@ std::string ASM_generator::lw(const std::string s)
 std::string ASM_generator::sw(const std::string s)
 { return "\tsw " + s; }
 
+std::string ASM_generator::mv(const std::string s)
+{ return "\tmv " + s; }
+
+std::string ASM_generator::jal(const std::string s)
+{ return "\tjal " + s; }
+
+//==================================================================
+//                 FUNCTIONS
+//==================================================================
+
+//"FUNCTION f(t1, t2)" / "t1 := CALL f(t2, t3)" -> {t2, t3}
+std::vector< std::string > ASM_generator::args(const std::string s)
+{
+	const size_t open = s.find('('), close = s.rfind(')');
+	std::string inner = s.substr(open + 1, close - open - 1);
+	for (char & c : inner)
+		if (c == ',')
+			c = ' ';
+	return split(inner);
+}
+
+//highest temp N from the FUNCTION line at i through its END,
+//8 bytes for ra + s0, 4 per temp, rounded up to 16
+unsigned int ASM_generator::frame(const size_t i)
+{
+	unsigned long n = 0;
+	for (size_t j = i; j < file_content.size(); ++j)
+	{
+		std::string line = file_content[j];
+		if (j > i && split(line)[0] == "END")
+			break;
+		//temps inside calls/headers come after the '(', "fact(t8)" -> "t8",
+		//the name before it is skipped so a function named t600 isnt a temp
+		for (std::string w : split(line))
+		{
+			if (w.find('(') != std::string::npos)
+				w = w.substr(w.find('(') + 1);
+			while (!w.empty() && (w.back() == ')' || w.back() == ','))
+				w.pop_back();
+			if (w.size() > 1 && w[0] == 't'
+				&& w.find_first_not_of("0123456789", 1) == std::string::npos)
+				n = std::max(n, std::stoul(w.substr(1)));
+		}
+	}
+	return (8 + 4 * n + 15) / 16 * 16;
+}
+
+//FUNCTION f(t1, t2)
+//saves ra + caller s0 under sp, s0 = entry sp,
+//reserves the frame, params stored in a0-a7
+std::string ASM_generator::func(const std::string s)
+{
+	const std::vector< std::string > t = split(s);
+	fname = t[1].substr(0, t[1].find('('));
+	fsize = frame(position);
+	const std::vector< std::string > p = args(s);
+
+	std::string r = "\nfn_" + fname + ":\n"
+		+ sw("ra, -4(sp)") + "\n"
+		+ sw("s0, -8(sp)") + "\n"
+		+ mv("s0, sp") + "\n"
+		+ addi("sp, sp, -" + std::to_string(fsize));
+	for (size_t k = 0; k < p.size(); ++k)
+		r += "\n" + sw("a" + std::to_string(k) + ", " + offset(p[k]));
+	return r;
+}
+
+//END -> ret_f:, frame is dropped through s0
+//(removed "fsize" from class as a result)
+std::string ASM_generator::end(const std::string)
+{
+	return "ret_" + fname + ":\n"
+		+ mv("sp, s0") + "\n"
+		+ lw("ra, -4(sp)") + "\n"
+		+ lw("s0, -8(sp)") + "\n"
+		+ "\tret";
+}
+
+//RETURN t1 -> value into a0, jump to the epilogue
+std::string ASM_generator::ret(const std::string s)
+{
+	return atom("a0", split(s)[1]) + "\n\tj ret_" + fname;
+}
+
+//t1 := CALL f(t2, t3)
+//args into a0-a7, jal, a0 into the dest slot
+std::string ASM_generator::call(const std::string s)
+{
+	const std::vector< std::string > t = split(s);
+	const std::string name = t[3].substr(0, t[3].find('('));
+	const std::vector< std::string > a = args(s);
+
+	std::string r;
+	for (size_t k = 0; k < a.size(); ++k)
+		r += atom("a" + std::to_string(k), a[k]) + "\n";
+	return r + jal("fn_" + name) + "\n" + sw("a0, " + offset(t[0]));
+}
+
+//==================================================================
+//                 DRIVER + FILE I/O
+//==================================================================
+
+//add .text then establish stub jump fn to enter main 
+void ASM_generator::enter()
+{
+	output.push_back("\t.text");
+	output.push_back(jal("fn_main"));
+}
+
+//RARS exit after main returns
+void ASM_generator::exit()
+{
+	output.push_back(li("a7, 10"));
+	output.push_back("\tecall");
+}
+
+//emits the entry stub, then lowers file_content line by line,
+//position = current line for frame()
+void ASM_generator::run()
+{
+	enter();
+	exit();
+	for (position = 0; position < file_content.size(); ++position)
+	{
+		const std::vector< std::string > v = lower(file_content[position]);
+		output.insert(output.end(), v.begin(), v.end());
+	}
+}
+
+void ASM_generator::to_file(const std::string f)
+{
+	const bool is_s = f.size() > 2 && f.compare(f.size() - 2, 2, ".s") == 0;
+	const std::string path = is_s ? f : stem(f) + ".s";
+	std::ofstream out(path);
+	if (!out.is_open())
+		throw Error("[ASM_generator::to_file]: ERROR: FAILED TO OPEN FILE \""
+					+ path + "\"");
+	for (const auto & l : output)
+		out << l << '\n';
+}
+
 
 void ASM_generator::read_file(const std::string file)
 {
@@ -281,7 +400,7 @@ void ASM_generator::read_file(const std::string file)
 	
     if (!f.is_open())
 	{
-		Error e({"[read_file]: FAILED TO OPEN FILE \"" + file + "\""});
+		Error e({"[ASM_generator::read_file]: FAILED TO OPEN FILE \"" + file + "\""});
 		std::cerr << e.message << std::endl;
 		throw e;
     }

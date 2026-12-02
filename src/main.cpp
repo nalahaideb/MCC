@@ -6,55 +6,106 @@
 #include "IR_interpreter.cpp"
 #include "asm_generator.cpp"
 
+//true if s ends with x
+static bool ends(const std::string & s, const std::string & x)
+{
+	return s.size() >= x.size() && s.compare(s.size() - x.size(), x.size(), x) == 0;
+}
+
+//prints what went wrong + the accepted commands
+static int usage(const std::string & msg)
+{
+	std::cerr << "mcc: error: " << msg << "\n"
+			  << "usage: ./mcc --tokens file.mc\n"
+			  << "       ./mcc --ast    file.mc\n"
+			  << "       ./mcc --check  file.mc\n"
+			  << "       ./mcc --ir     file.mc\n"
+			  << "       ./mcc file.mc -o file.s\n";
+	return 1;
+}
+
 //switch case is huge, need to package cases into functions after finishing assembly generator
 int main(int argc, char * argv[])
 {
 	//if flag == tokens -> lexer
 	//if flag == ast    -> lexer -> parser
 	//if flag == check  -> lexer -> parser -> typer, etc...
-	int filenum = -1;
 	bool errors = false;
+	std::string flag = "";
 	std::string file = "";
 	std::string asm_out = "";
-	
+
 	//switched manually for checking specific error types
 	bool debug_prints = false;
-	
-	for (int i = 0; i < argc; ++i)
+
+	//position in flags is the mode
+	//no flag is RISC output
+	const std::vector< std::string > flags = {"", "--tokens", "--ast", "--check", "--ir"};
+	auto known = [&](const std::string & f)
 	{
-		std::string z = static_cast<std::string>(argv[i]);
-		if (z.find(".mc") != std::string::npos)
-			filenum = i;
-		else if (z.find(".s") != std::string::npos)
-			asm_out = static_cast<std::string>(argv[i]);
+		return std::find(flags.begin() + 1, flags.end(), f) != flags.end();
+	};
+
+	if (argc < 2)
+		return usage("no input file given");
+	for (int i = 1; i < argc; ++i)
+	{
+		const std::string a = argv[i];
+		if (a == "-o")
+		{
+			if (i + 1 >= argc || !ends(argv[i + 1], ".s"))
+				return usage("-o needs an output file ending in .s");
+			asm_out = argv[++i];
+		}
+		else if (a.rfind("--", 0) == 0)
+		{
+			if (!known(a))
+				return usage("unknown flag \"" + a + "\"");
+			if (!flag.empty())
+				return usage("only one flag allowed (\"" + flag + "\" and \"" + a + "\")");
+			flag = a;
+		}
+		else if (a.rfind("-", 0) == 0)
+		{
+			if (known("-" + a))
+				return usage("unknown flag \"" + a + "\", did you mean \"-" + a + "\"?");
+			return usage("unknown flag \"" + a + "\"");
+		}
+		else if (ends(a, ".mc"))
+		{
+			if (!file.empty())
+				return usage("only one input file allowed (\"" + file + "\" and \"" + a + "\")");
+			file = a;
+		}
+		else if (ends(a, ".s"))
+			return usage("output file \"" + a + "\" must follow -o");
+		else
+			return usage("expected a .mc input file, got \"" + a + "\"");
 	}
-	if (filenum > 1)
-		file = static_cast<std::string>(argv[filenum]);
-	else
-	{
-		errors = true; return errors;
-	}	
+	if (file.empty())
+		return usage("no input .mc file given");
+	if (!flag.empty() && !asm_out.empty())
+		return usage("-o is only used when compiling to RISC-V (no flag)");
+	if (!std::ifstream(file).is_open())
+		return usage("cannot open \"" + file + "\"");
+
+	const int mode = std::find(flags.begin(), flags.end(), flag) - flags.begin();
 	try
 	{
-		//flag args, only RISC lowering will provide a negative case
-		//set to 0 anyways to
-		int size = static_cast<std::string>(argv[1]).size() - 2;
-		size = (size < 0 ? 0 : size);
-		
-		switch (size)
+		switch (mode)
 		{
-		case 6: //tokens
+		case 1: //tokens
 			{
 				Lexer lexer;
-				lexer.read_file(argv[2]);
+				lexer.read_file(file);
 				std::vector< std::pair< std::string, token > > r = lexer.lex();
 				lexer.to_file();
 				break;
 			}
-		case 3: //ast
+		case 2: //ast
 			{
 				Lexer lexer;
-				lexer.read_file(argv[2]);
+				lexer.read_file(file);
 				std::vector< std::pair< std::string, token > > r = lexer.lex();
 				grammar * g = new grammar;
 				std::vector< token > list;
@@ -66,10 +117,10 @@ int main(int argc, char * argv[])
 				
 				break;
 			}
-		case 5: //type checker
+		case 3: //type checker
 			{
 				Lexer lexer;
-				lexer.read_file(argv[2]);
+				lexer.read_file(file);
 				std::vector< std::pair< std::string, token > > r = lexer.lex();
 				grammar * g = new grammar;
 				std::vector< token > list;
@@ -83,10 +134,10 @@ int main(int argc, char * argv[])
 				std::cout << "OK";
 				break;
 			}
-		case 2: //IR
+		case 4: //IR
 			{
 				Lexer lexer;
-				lexer.read_file(argv[2]);
+				lexer.read_file(file);
 				std::vector< std::pair< std::string, token > > r = lexer.lex();
 				grammar * g = new grammar;
 				std::vector< token > list;
@@ -111,7 +162,7 @@ int main(int argc, char * argv[])
 		case 0: //RISC output
 			{
 				Lexer lexer;
-				lexer.read_file(argv[2]);
+				lexer.read_file(file);
 				std::vector< std::pair< std::string, token > > r = lexer.lex();
 				grammar * g = new grammar;
 				std::vector< token > list;
@@ -126,32 +177,20 @@ int main(int argc, char * argv[])
 				IR_translator ir_trans;
 				ir_trans.translate(p.get_root());
 				std::string ir_file = ir_trans.to_file(file);
-				IR_interpreter ir_interp;
-				ir_interp.read(ir_file);
-				ir_interp.evaluate();
-				ir_interp.to_file(ir_file);
 
 				ASM_generator asm_;
-				asm_.read_file(file);
+				asm_.read_file(ir_file);
+				asm_.run();
+				asm_.to_file(asm_out.empty() ? file : asm_out);
 
-				break;
-			}
-		default:
-			{
-				std::cerr << "INVALID OPTION\n";
 				break;
 			}
 		}
 	}
 	catch (Error & e)
 	{
-		std::string s = argv[1];
-		//get rid of "--" for check on std::cerr printout vs file output
-		if (s.size() > 2)
-			s.replace(0, 2, "");
-
 		//part 1 requires output to file, part 2 and on require std::cerr output
-		if (s == "tokens")
+		if (mode == 1)
 		{
 			std::ofstream f(file.substr(0, file.size() - 3) + ".err");
 			f << e.message << std::endl;

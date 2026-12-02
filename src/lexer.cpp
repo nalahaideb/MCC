@@ -248,7 +248,7 @@ void Lexer::read_file(const std::string file)
 	std::ifstream f(file);
     if (!f.is_open())
 	{
-		Error e({"[read_file]: FAILED TO OPEN FILE \"" + file + "\""});
+		Error e({"[Lexer::read_file]: FAILED TO OPEN FILE \"" + file + "\""});
 		std::cerr << e.message << std::endl;
 		throw e;
     }

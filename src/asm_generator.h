@@ -43,7 +43,7 @@ class ASM_generator
 	//FUNCTION f(t1, t2)
 	inline std::string func(const std::string s);
 	
-	//END -> fn_(func name)_ret label
+	//END -> ret_(func name) label + epilogue
 	inline std::string end(const std::string s);
 	
 	//args into a0, a1, aN, jal, a0 into dest slot
@@ -66,12 +66,15 @@ class ASM_generator
 	inline std::string atom(const std::string reg, const std::string s);
 
 	//IR label -> function-prefixed asm label
-	//l1 in func -> fn_(func name)_l1
+	//l1 in func -> l1_(func name)
 	//IR labels restart at l1 in every function, otherwise labels are global
 	inline std::string lname(const std::string l);
 
 	//splits an IR line on whitespace, t[0] is the first token
 	inline std::vector< std::string > split(const std::string s);
+
+	//list of args in a CALL
+	inline std::vector< std::string > args(const std::string s);
 
 	//for a line starting with a temp
 	//t1 := t2 op t3 returns "" for print/read since they write to output
@@ -142,6 +145,5 @@ class ASM_generator
 
 	//current functions name and frame size
 	std::string fname;
-	unsigned int fsize = 0;
 	};
 #endif

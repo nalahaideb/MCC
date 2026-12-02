@@ -4,8 +4,10 @@
 *.py
 *.mc
 *.out
-*#
 *.ir
+*.s
+#*
+*#
 src/*~
 src/*.gch
 mcc_notes.txt
