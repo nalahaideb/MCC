@@ -150,7 +150,7 @@ Lowers the IR one line at a time into RV32 assembly for RARS.
 
 **Language**
 
-- The only types are `int` and `bool`. There are no arrays, pointers, strings, floats or global variables. A program is a list of functions.
+- The only types are `int` and `bool`. There are no arrays, pointers, strings, floats or global variables (yet). A program is a list of functions.
 - Every declaration needs an initializer (`int x = 0;`, not `int x;`).
 - Comparisons don't chain: `a < b < c` and `a == b == c` are syntax errors.
 - Functions take at most 8 parameters, matching the 8 argument registers `a0`-`a7`. Stack-passed arguments aren't supported.
