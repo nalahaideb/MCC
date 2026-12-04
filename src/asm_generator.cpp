@@ -118,13 +118,20 @@ std::string ASM_generator::jump(const std::string s)
 }
 
 //IF t1 relop t2 THEN l1 ELSE l2
-//loads lhs into t0 + rhs into t1, branches to the THEN label on the relop,
-//falls through to a jump to the ELSE label
+//loads lhs into t0 + rhs into t1, branches on the relop to a local label
+//that jumps to the THEN label, falls through to a jump to the ELSE label
+//branches only reach 4KiB, j reaches 1MiB, long enough THEN bodies branch to a jump
+//  b<op> t0, t1, if<line>_f
+//  j     l2_f
+//if<line>_f:
+//  j     l1_f
 std::string ASM_generator::boolop(const std::string s)
 {
 	const std::vector< std::string > t = split(s);
 	const std::string & op = t[2];
-	const std::string lt = lname(t[5]), lf = lname(t[7]);
+	//IF t1 relop t2 THEN l1 ELSE l2 -> branch on relop, j to else label
+	const std::string lt = lname("if" + std::to_string(position));
+	const std::string lf = lname(t[7]);
 	std::string b;
 	if (op == "==")
 		b = beq(lt);
@@ -138,7 +145,8 @@ std::string ASM_generator::boolop(const std::string s)
 		b = bgt(lt);
 	else //>=
 		b = bge(lt);
-	return atom("t0", t[1]) + "\n" + atom("t1", t[3]) + "\n" + b + "\n\tj " + lf;
+	return atom("t0", t[1]) + "\n" + atom("t1", t[3]) + "\n" + b + "\n\tj " + lf
+		+ "\n" + lt + ":\n\tj " + lname(t[5]);
 }
 
 std::string ASM_generator::beq(const std::string s)
@@ -306,7 +314,7 @@ std::string ASM_generator::func(const std::string s)
 {
 	const std::vector< std::string > t = split(s);
 	fname = t[1].substr(0, t[1].find('('));
-	fsize = frame(position);
+	const unsigned int fsize = frame(position);
 	const std::vector< std::string > p = args(s);
 
 	std::string r = "\nfn_" + fname + ":\n"
@@ -320,7 +328,6 @@ std::string ASM_generator::func(const std::string s)
 }
 
 //END -> ret_f:, frame is dropped through s0
-//(removed "fsize" from class as a result)
 std::string ASM_generator::end(const std::string)
 {
 	return "ret_" + fname + ":\n"

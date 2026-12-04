@@ -7,8 +7,9 @@
 //==============================================================================
 /*
   OVERVIEW:
-
+  
   lowers IR code read into buffer vector "file_content"
+  
   
 */
 //==============================================================================
@@ -16,11 +17,10 @@
 //==============================================================================
 /*
   TODO:
-  [] stack / offset
-  [] functions
-  [] arithmetic
-  [] booleans
-  [] 
+  [x] stack / offset
+  [x] functions
+  [x] arithmetic
+  [x] booleans
   
   CLEANUP / OPTIMIZATION:
   [] 
@@ -90,7 +90,8 @@ class ASM_generator
 	inline std::string label(const std::string s);
 	
 	inline std::string binop(const std::string s);
-	//IF t1 relop t2 THEN l1 ELSE l2 -> branch on relop, j to else label
+	//IF t1 relop t2 THEN l1 ELSE l2 -> branch on relop to a local label that
+	//jumps to the THEN label
 	inline std::string boolop(const std::string s);
 	
 	inline std::string load(const std::string s);
