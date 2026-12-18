@@ -104,7 +104,7 @@ std::string Parser::found(const token & t) const
 void Parser::fail(const std::string & expected) const
 {
 	const token & c = look(pos);
-	Error e("error: line " +
+	Error e("ERROR: line " +
 			c.line + ": expected " +
 			expected + " but found " + found(c));
 	throw e;

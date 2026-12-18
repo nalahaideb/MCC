@@ -189,33 +189,27 @@ int main(int argc, char * argv[])
 	}
 	catch (Error & e)
 	{
+		//standard error messages are just "error: line x:" so this
+		//converts my other error types to that
+		unsigned int start = e.message.find("ERROR");
+		unsigned int end = e.message.rfind(':');
+		std::string s;
+		for (unsigned int i = start; i <= end; ++i)
+			if (ISALPHA(e.message[i]))
+				s += std::tolower(e.message[i]);
+			else
+				s += e.message[i];
+
 		//part 1 requires output to file, part 2 and on require std::cerr output
 		if (mode == 1)
 		{
 			std::ofstream f(file.substr(0, file.size() - 3) + ".err");
-			f << e.message << std::endl;
+			f << s << std::endl;
 		}
+		else if (debug_prints)
+			std::cout << e.message << std::endl;
 		else
-		{
-			//standard error messages are just "error: line x:" so this
-			//converts my other error types to that
-			if (debug_prints)
-			{
-				std::cout << e.message << std::endl;
-			}
-			else
-			{
-				unsigned int start = e.message.find("ERROR");
-				unsigned int end = e.message.rfind(':');
-				std::string s;
-				for (unsigned int i = start; i <= end; ++i)
-					if (ISALPHA(e.message[i]))
-						s += std::tolower(e.message[i]);
-					else
-						s += e.message[i];
-				std::cerr << s << std::endl;
-			}
-		}
+			std::cerr << s << std::endl;
 		errors = true;
 	}
 	

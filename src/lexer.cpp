@@ -214,11 +214,6 @@ token Lexer::select_token(const char c_, int & line_ct)
 			{
 			    c = tape[1];
 			}
-			else if (tape.size() > 1 && tape[0] == '*' && tape[1] == '/')
-			{
-				Error e("[select_token]: UNTERMINATED BLOCK COMMENT");
-				throw e;
-			}
 			//single comments
 			if (c == '/') single_comment_lexer(tape);
 			//block comments

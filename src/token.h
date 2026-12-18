@@ -10,7 +10,7 @@ struct token
 	
 	std::string printable() const
 	{
-		if (value == "IDENT")
+		if (type == "IDENT")
 			return type + " " + value;
 		else
 			return type;
